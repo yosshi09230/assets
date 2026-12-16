@@ -234,6 +234,74 @@ def firstrade_monthly_buy(db):
     log(db, "info", f"Firstrade積立を反映: {sym} {shares:.5f}株")
 
 
+# ---------- 日本株 ----------
+JP_DEFAULT = [
+    {"symbol": "8035", "name": "東京エレクトロン", "qty": 300, "unit_cost": 8150, "price": 8150},
+    {"symbol": "7974", "name": "任天堂", "qty": 200, "unit_cost": 8320, "price": 8320},
+]
+JP_OLD_CARDS = ("jp_tel", "jp_nin")
+
+
+def migrate_jp(db):
+    """手入力カードだった日本株を、日本株の表に移す（1回だけ）。"""
+    if "jp" in db:
+        return
+    db["jp"] = {"positions": [dict(p) for p in JP_DEFAULT], "live_at": None}
+    db["manual"] = [m for m in db["manual"] if m.get("id") not in JP_OLD_CARDS]
+    log(db, "info", "日本株を手入力カードから日本株の表に移しました")
+
+
+def update_jp_prices(db):
+    jp = db.get("jp")
+    if not jp or not jp.get("positions"):
+        return
+    failed, err = [], None
+    for p in jp["positions"]:
+        try:
+            p["price"] = round(last_price(f"{p['symbol']}.T"), 2)
+        except Exception as e:
+            failed.append(p["symbol"])
+            err = e
+    if failed:
+        log(db, "warn", f"日本株 株価取得に失敗（前回値を使用）: {', '.join(failed)} / {err}")
+    if len(failed) < len(jp["positions"]):
+        jp["live_at"] = now_iso()
+
+
+def jp_value(db):
+    return sum(p["qty"] * p["price"] for p in db.get("jp", {}).get("positions", []))
+
+
+# ---------- Cryptoの年次（今年分を手入力カードから自動計算） ----------
+def update_annual_crypto(db):
+    rows = db.get("annual_crypto")
+    if not rows:
+        return
+    fx = db["fx"]["rate"]
+    year = datetime.now(JST).year
+    crypto_usd = sum(m["value"] for m in db["manual"] if m["currency"] == "USD" and m["category"] == "crypto")
+    rows.sort(key=lambda r: r["year"])
+    last = rows[-1]
+    # 年が変わったら前年を確定し、今年の行を作る
+    if last["year"] < year:
+        if not last.get("final"):
+            last["final"] = True
+            last["memo"] = (last.get("memo") or "").replace("進行中", "").strip() or "年明けに自動で確定"
+        rows.append({"year": year, "fx": fx, "value_jpy": 0, "value_usd": 0,
+                     "prev_jpy": last["value_jpy"], "prev_usd": last["value_usd"],
+                     "deposit_jpy": 0, "deposit_usd": 0, "withdraw_jpy": 0, "withdraw_usd": 0,
+                     "profit_jpy": 0, "profit_usd": 0, "final": False, "memo": "進行中"})
+        last = rows[-1]
+        log(db, "info", f"Cryptoの年次: {year - 1}年を確定し、{year}年を開始しました")
+    if last.get("final"):
+        return
+    last["value_usd"] = round(crypto_usd, 2)
+    last["value_jpy"] = round(crypto_usd * fx)
+    last["fx"] = fx
+    last["profit_usd"] = round(last["value_usd"] - last["prev_usd"] - last["deposit_usd"] + last["withdraw_usd"], 2)
+    last["profit_jpy"] = round(last["value_jpy"] - last["prev_jpy"] - last["deposit_jpy"] + last["withdraw_jpy"])
+
+
 # ---------- 集計 ----------
 def ibkr_value(ib):
     if not ib.get("positions"):
@@ -255,7 +323,7 @@ def firstrade_value(ft):
 def totals(db):
     fx = db["fx"]["rate"]
     ib, ft = ibkr_value(db["ibkr"]), firstrade_value(db["firstrade"])
-    parts = {"ibkr": ib, "firstrade": ft, "crypto": 0.0, "usd_cash": 0.0, "jpy": 0.0}
+    parts = {"ibkr": ib, "firstrade": ft, "crypto": 0.0, "usd_cash": 0.0, "jpy": 0.0, "jp_stock": jp_value(db)}
     usd = ib + ft
     for m in db["manual"]:
         if m["currency"] == "USD":
@@ -263,7 +331,7 @@ def totals(db):
             parts["crypto" if m["category"] == "crypto" else "usd_cash"] += m["value"]
         else:
             parts["jpy"] += m["value"]
-    jpy = usd * fx + parts["jpy"]
+    jpy = usd * fx + parts["jpy"] + parts["jp_stock"]
     return round(jpy, 2), round(jpy / fx, 2), {k: round(v, 2) for k, v in parts.items()}
 
 
@@ -294,6 +362,7 @@ def main():
     with open(DB_PATH, encoding="utf-8") as f:
         db = decrypt(f.read(), pw)
 
+    migrate_jp(db)
     fetch_fx(db)
     ibkr_flex(db)
     update_prices(db, db["ibkr"].get("positions", []), "IBKR")
@@ -302,6 +371,8 @@ def main():
     update_prices(db, db["firstrade"]["positions"], "Firstrade")
     firstrade_dividends(db)
     firstrade_monthly_buy(db)
+    update_jp_prices(db)
+    update_annual_crypto(db)
     jpy = add_point(db)
     db["updated_at"] = now_iso()
     print(f"合計 ¥{jpy:,.0f} / ドル円 {db['fx']['rate']}")
