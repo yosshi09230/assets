@@ -13,7 +13,7 @@
   --bg:#f4f3f0; --surface:#fcfcfb; --surface-2:#f0efec; --line:#e3e1dc;
   --text:#0b0b0b; --text-2:#52514e; --muted:#8a8984;
   --accent:#2a78d6; --accent-ink:#ffffff;
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#7d5bd0;
   --good:#0f7b3f; --bad:#c62f2f; --warn-bg:#fff4dc; --warn-ink:#7a5200;
   --radius:14px; --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04);
 }
@@ -23,7 +23,7 @@
     --bg:#121211; --surface:#1a1a19; --surface-2:#242422; --line:#33322f;
     --text:#f0efec; --text-2:#c3c2b7; --muted:#8f8e86;
     --accent:#3987e5;
-    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#9277e0;
     --good:#4cc47f; --bad:#ef6b6b; --warn-bg:#3a2e12; --warn-ink:#f2c86b;
     --shadow:none;
   }
@@ -51,7 +51,10 @@ main{max-width:1180px;margin:0 auto;padding:22px 20px 80px}
 .g-hero{grid-template-columns:1.4fr 1fr}
 .g-3{grid-template-columns:repeat(3,1fr)}
 .g-2{grid-template-columns:1fr 1fr}
-@media (max-width:860px){.g-hero,.g-2,.g-3{grid-template-columns:1fr}.top-inner{flex-wrap:wrap}.brand{order:1}.top-actions{order:2;margin-left:auto}nav.tabs{order:3;flex-basis:100%}}
+.g-4{grid-template-columns:repeat(4,1fr)}
+@media (max-width:1100px){.g-4{grid-template-columns:1fr 1fr}}
+.refresh-note{display:inline-block;margin-left:8px;color:var(--accent)}
+@media (max-width:860px){.g-hero,.g-2,.g-3,.g-4{grid-template-columns:1fr}.top-inner{flex-wrap:wrap}.brand{order:1}.top-actions{order:2;margin-left:auto}nav.tabs{order:3;flex-basis:100%}}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow);min-width:0}
 .card h2{font-size:15px;margin:0 0 12px;font-weight:600}
 .card h3{font-size:13px;margin:0 0 6px;color:var(--text-2);font-weight:500}
@@ -239,10 +242,11 @@ tbody tr:hover td{background:var(--surface-2)}
 
 <!-- 株 -->
 <section class="view" id="v-stocks">
-  <div class="grid g-3">
+  <div class="grid g-4">
     <div class="card"><h3>株 合計</h3><div class="hero-value num" style="font-size:28px" id="stTotal">—</div><div class="sub num" id="stTotalJpy"></div></div>
     <div class="card"><h3>株ハイリスク（IBKR）</h3><div class="hero-value num" style="font-size:28px" id="stIb">—</div><div class="sub num" id="stIbSub"></div></div>
     <div class="card"><h3>株積み立て（Firstrade）</h3><div class="hero-value num" style="font-size:28px" id="stFt">—</div><div class="sub num" id="stFtSub"></div></div>
+    <div class="card"><h3>日本株</h3><div class="hero-value num" style="font-size:28px" id="stJp">—</div><div class="sub num" id="stJpSub"></div></div>
   </div>
 
   <div class="section-title"><h2>IBKR</h2><span class="muted" id="ibMeta"></span></div>
@@ -251,6 +255,9 @@ tbody tr:hover td{background:var(--surface-2)}
     <div class="row" style="margin-top:10px;max-width:420px"><input type="number" step="0.01" id="ibManualVal"><button class="btn" id="ibManualSave">保存</button></div>
   </div>
   <div class="card" id="ibTableBox"><div class="table-wrap"><table id="tblIb"></table></div></div>
+
+  <div class="section-title"><h2>日本株</h2><span class="muted" id="jpMeta"></span></div>
+  <div class="card"><div class="table-wrap"><table id="tblJp"></table></div></div>
 
   <div class="section-title"><h2>Firstrade</h2><span class="muted" id="ftMeta"></span></div>
   <div class="card"><div class="table-wrap"><table id="tblFt"></table></div></div>
@@ -280,7 +287,7 @@ tbody tr:hover td{background:var(--surface-2)}
 <!-- 年次 -->
 <section class="view" id="v-annual">
   <h2 style="margin:0 0 4px;font-size:18px">Cryptoの年次実績</h2>
-  <div class="sub">2025年までは確定値です（自動では変わりません）。2026年は進行中です。</div>
+  <div class="sub">確定した年は固定値です。進行中の年は、「Crypto・手入力」のCryptoの合計とドル円から自動で計算します（年が変わると自動で確定します）。</div>
   <div class="card" style="margin-top:12px"><div class="table-wrap"><table id="tblAnnual"></table></div></div>
   <div class="row" style="margin-top:12px"><span class="sub num" id="annualTotal"></span></div>
 </section>
@@ -340,6 +347,7 @@ const CAT = {
   crypto:{name:"Crypto",color:"--s3"},
   usd_cash:{name:"ドル現金",color:"--s4"},
   jpy:{name:"円資産（純額）",color:"--s5"},
+  jp_stock:{name:"日本株",color:"--s6"},
 };
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const fmtJ = (v,sign) => (v==null||isNaN(v))?"—":(sign&&v>0?"+":"")+(v<0?"-":"")+"¥"+Math.round(Math.abs(v)).toLocaleString("ja-JP");
@@ -453,11 +461,12 @@ function ibkrValue(ib){
   } return v+(+ib.cash||0);
 }
 const ftValue = ft => ft.positions.reduce((a,p)=>a+p.qty*p.price,0)+(+ft.cash||0);
+const jpValue = db => ((db.jp&&db.jp.positions)||[]).reduce((a,p)=>a+p.qty*p.price,0);
 function totals(db){
   const fx=db.fx.rate, ib=ibkrValue(db.ibkr), ft=ftValue(db.firstrade);
-  const parts={ibkr:ib,firstrade:ft,crypto:0,usd_cash:0,jpy:0}; let usd=ib+ft;
+  const parts={ibkr:ib,firstrade:ft,crypto:0,usd_cash:0,jpy:0,jp_stock:jpValue(db)}; let usd=ib+ft;
   for(const m of db.manual){ if(m.currency==="USD"){ usd+=m.value; parts[m.category==="crypto"?"crypto":"usd_cash"]+=m.value; } else parts.jpy+=m.value; }
-  const jpy=usd*fx+parts.jpy; return {jpy,usd:jpy/fx,fx,parts};
+  const jpy=usd*fx+parts.jpy+parts.jp_stock; return {jpy,usd:jpy/fx,fx,parts};
 }
 const hist = () => [...DB.history].sort((a,b)=>a.t<b.t?-1:1);
 
@@ -473,7 +482,8 @@ function renderDash(){
   $("#heroUsd").textContent=fmtU(T.usd)+"　ドル円 "+fmtN(T.fx,2);
   const usdAll=T.parts.ibkr+T.parts.firstrade+T.parts.crypto+T.parts.usd_cash;
   $("#heroParts").innerHTML=`<div class="legend-row"><span>ドル資産</span><span class="spacer"></span><span class="num">${fmtU(usdAll)}</span><span class="muted num" style="width:120px;text-align:right">${fmtJ(usdAll*T.fx)}</span></div>
-    <div class="legend-row"><span>円資産（借入差し引き後）</span><span class="spacer"></span><span class="num">${fmtJ(T.parts.jpy)}</span></div>`;
+    <div class="legend-row"><span>円資産（借入差し引き後）</span><span class="spacer"></span><span class="num">${fmtJ(T.parts.jpy)}</span></div>
+    ${T.parts.jp_stock?`<div class="legend-row"><span>日本株</span><span class="spacer"></span><span class="num">${fmtJ(T.parts.jp_stock)}</span></div>`:""}`;
   $("#heroMeta").textContent=`最終の自動更新: ${DB.updated_at?fmtDate(DB.updated_at)+"（"+ago(DB.updated_at)+"）":"まだありません"}`;
   // 前回の記録
   const recs=H.filter(h=>h.kind!=="auto"); const lastRec=recs[recs.length-1];
@@ -544,7 +554,7 @@ window.addEventListener("resize",()=>{ clearTimeout(window._rz); window._rz=setT
 
 function drawDonut(T){
   const keys=Object.keys(CAT).filter(k=>Math.abs(T.parts[k])>0.5);
-  const vals=keys.map(k=>k==="jpy"?T.parts.jpy:T.parts[k]*T.fx);
+  const vals=keys.map(k=>(k==="jpy"||k==="jp_stock")?T.parts[k]:T.parts[k]*T.fx);
   const pos=vals.map(v=>Math.max(v,0)); const sum=pos.reduce((a,b)=>a+b,0)||1;
   const colors=keys.map(k=>css(CAT[k].color));
   const S=170, c=S/2, R=c-4, r=R*0.64; let a=-Math.PI/2, g="";
@@ -571,18 +581,24 @@ function drawYears(H,T){
 /* ---------- 株 ---------- */
 function stockTable(el,positions,total,opts={}){
   const cols=[["symbol","銘柄",1],["qty","株数"],["price","株価"],["value","評価額"],["cost","取得額"],["pl","損益"],["plp","損益率"],["w","比率"]];
+  const M=(v,sign,d)=>opts.jpy?fmtJ(v,sign):fmtU(v,sign,d);
   const rows=positions.map(p=>{const value=p.qty*p.price*(p.rate||1)||p.mark_value||0, cost=p.qty*p.unit_cost*(p.rate||1); return {...p,value,cost,pl:value-cost,plp:cost?(value-cost)/cost:null,w:total?value/total:0};});
   const {key,dir}=UI.sort; rows.sort((a,b)=>key==="symbol"?dir*String(a.symbol).localeCompare(b.symbol):dir*((a[key]??-1e18)-(b[key]??-1e18)));
   const sumV=rows.reduce((a,r)=>a+r.value,0), sumC=rows.reduce((a,r)=>a+r.cost,0);
   el.innerHTML=`<thead><tr>${cols.map(c=>`<th class="sortable ${c[2]?"l":""}" data-k="${c[0]}">${c[1]}${key===c[0]?(dir>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>`+
-    rows.map(r=>`<tr><td><b>${esc(r.symbol)}</b> <span class="muted">${esc((r.name||"").slice(0,22))}</span></td><td class="num">${fmtN(r.qty,r.qty%1?4:0)}</td><td class="num">${fmtU(r.price,false,2)}</td><td class="num">${fmtU(r.value)}</td><td class="num">${fmtU(r.cost)}</td><td class="num ${cls(r.pl)}">${fmtU(r.pl,true)}</td><td class="num ${cls(r.pl)}">${fmtP(r.plp)}</td><td><div class="num">${fmtP(r.w,false)}</div><div class="bar"><i style="width:${(r.w*100).toFixed(1)}%;background:${css(opts.color||"--s1")}"></i></div></td></tr>`).join("")+
+    rows.map(r=>`<tr><td><b>${esc(r.symbol)}</b> <span class="muted">${esc((r.name||"").slice(0,22))}</span></td><td class="num">${fmtN(r.qty,r.qty%1?4:0)}</td><td class="num">${M(r.price,false,2)}</td><td class="num">${M(r.value)}</td><td class="num">${M(r.cost)}</td><td class="num ${cls(r.pl)}">${M(r.pl,true)}</td><td class="num ${cls(r.pl)}">${fmtP(r.plp)}</td><td><div class="num">${fmtP(r.w,false)}</div><div class="bar"><i style="width:${(r.w*100).toFixed(1)}%;background:${css(opts.color||"--s1")}"></i></div></td></tr>`).join("")+
     (opts.cash!=null?`<tr><td><b>現金</b></td><td></td><td></td><td class="num">${fmtU(opts.cash)}</td><td></td><td></td><td></td><td class="num">${fmtP(total?opts.cash/total:0,false)}</td></tr>`:"")+
-    `<tr><td><b>合計</b></td><td></td><td></td><td class="num"><b>${fmtU(sumV+(opts.cash||0))}</b></td><td class="num">${fmtU(sumC)}</td><td class="num ${cls(sumV-sumC)}">${fmtU(sumV-sumC,true)}</td><td class="num ${cls(sumV-sumC)}">${fmtP(sumC?(sumV-sumC)/sumC:null)}</td><td></td></tr></tbody>`;
+    `<tr><td><b>合計</b></td><td></td><td></td><td class="num"><b>${M(sumV+(opts.cash||0))}</b></td><td class="num">${M(sumC)}</td><td class="num ${cls(sumV-sumC)}">${M(sumV-sumC,true)}</td><td class="num ${cls(sumV-sumC)}">${fmtP(sumC?(sumV-sumC)/sumC:null)}</td><td></td></tr></tbody>`;
   el.querySelectorAll("th.sortable").forEach(th=>th.onclick=()=>{const k=th.dataset.k; UI.sort={key:k,dir:UI.sort.key===k?-UI.sort.dir:-1}; renderStocks();});
 }
 function renderStocks(){
   const fx=DB.fx.rate, ib=DB.ibkr, ft=DB.firstrade, ibv=ibkrValue(ib), ftv=ftValue(ft), dep=DB.settings.ibkr_initial_deposit||0;
-  $("#stTotal").textContent=fmtU(ibv+ftv); $("#stTotalJpy").textContent=fmtJ((ibv+ftv)*fx);
+  const jp=DB.jp||{positions:[]}, jpv=jpValue(DB), jpCost=jp.positions.reduce((a,p)=>a+p.qty*p.unit_cost,0);
+  $("#stTotal").textContent=fmtU(ibv+ftv+jpv/fx); $("#stTotalJpy").textContent=fmtJ((ibv+ftv)*fx+jpv)+"（日本株込み）";
+  $("#stJp").textContent=fmtJ(jpv);
+  $("#stJpSub").innerHTML=jp.positions.length?`取得額 ${fmtJ(jpCost)} から <span class="${cls(jpv-jpCost)}">${fmtJ(jpv-jpCost,true)}（${fmtP(jpCost?(jpv-jpCost)/jpCost:null)}）</span><div class="muted">≈ ${fmtU(jpv/fx)}</div>`:"保有なし";
+  $("#jpMeta").innerHTML=`<span class="tag auto">株価は自動</span> 最終取得: ${jp.live_at?fmtDate(jp.live_at)+"（"+ago(jp.live_at)+"）":"まだ取得していません"} ・ 取引時間外は前日の終値です`;
+  stockTable($("#tblJp"),jp.positions,jpv,{jpy:true,color:"--s6"});
   $("#stIb").textContent=fmtU(ibv);
   $("#stIbSub").innerHTML=dep?`初期入金 ${fmtU(dep,false,2)} から <span class="${cls(ibv-dep)}">${fmtU(ibv-dep,true)}（${fmtP((ibv-dep)/dep)}）</span>`:"";
   const ftCost=ft.positions.reduce((a,p)=>a+p.qty*p.unit_cost,0), ftPos=ftv-(+ft.cash||0);
@@ -674,8 +690,21 @@ function snapshot(){
 }
 
 /* ---------- 年次 ---------- */
+function cryptoYearLive(db){
+  const A=[...db.annual_crypto].sort((a,b)=>a.year-b.year).map(a=>({...a}));
+  const y=J(Date.now()).y, fx=db.fx.rate;
+  const usd=db.manual.filter(m=>m.currency==="USD"&&m.category==="crypto").reduce((s,m)=>s+m.value,0);
+  let cur=A[A.length-1];
+  if(cur&&cur.year<y){ A.push(cur={year:y,fx,value_jpy:0,value_usd:0,prev_jpy:cur.value_jpy,prev_usd:cur.value_usd,deposit_jpy:0,deposit_usd:0,withdraw_jpy:0,withdraw_usd:0,final:false,memo:"進行中"}); }
+  if(cur&&!cur.final&&cur.year===y){
+    cur.value_usd=usd; cur.value_jpy=Math.round(usd*fx); cur.fx=fx; cur.live=true;
+    cur.profit_usd=usd-cur.prev_usd-cur.deposit_usd+cur.withdraw_usd;
+    cur.profit_jpy=cur.value_jpy-cur.prev_jpy-cur.deposit_jpy+cur.withdraw_jpy;
+  }
+  return A;
+}
 function renderAnnual(){
-  const A=[...DB.annual_crypto].sort((a,b)=>a.year-b.year);
+  const A=cryptoYearLive(DB);
   const r=(lab,f,c)=>`<tr><td>${lab}</td>${A.map(a=>`<td class="num ${c?cls(f(a)):""}">${f(a)}</td>`).join("")}</tr>`;
   $("#tblAnnual").innerHTML=`<thead><tr><th></th>${A.map(a=>`<th>${a.year}年 ${a.final?'<span class="tag">確定</span>':'<span class="tag auto">進行中</span>'}</th>`).join("")}</tr></thead><tbody>`+
     `<tr><td>評価額</td>${A.map(a=>`<td class="num">${fmtJ(a.value_jpy)}<div class="muted">${fmtU(a.value_usd)}</div></td>`).join("")}</tr>`+
@@ -706,7 +735,7 @@ function parseCode(txt){
 }
 function describeOp(o){
   switch(o.op){
-    case "set_position": return `${o.broker} ${o.symbol}: 株数 ${o.qty} / 取得単価 $${o.unit_cost}`;
+    case "set_position": return `${o.broker==="jp"?"日本株":o.broker} ${o.symbol}${o.name?" "+o.name:""}: 株数 ${o.qty} / 取得単価 ${o.broker==="jp"?"¥":"$"}${o.unit_cost}`;
     case "remove_position": return `${o.broker} ${o.symbol} を削除`;
     case "set": return `${o.path} = ${JSON.stringify(o.value)}`;
     case "event": return `ログ追加: ${o.detail}`;
@@ -719,7 +748,7 @@ function applyOps(db,ops,codeId){
   db.applied_codes ||= [];
   if(codeId&&db.applied_codes.includes(codeId)) throw new Error("この更新コードは取り込み済みです");
   for(const o of ops){
-    if(o.op==="set_position"){ const list=db[o.broker].positions; let p=list.find(x=>x.symbol===o.symbol);
+    if(o.op==="set_position"){ if(o.broker==="jp") db.jp ||= {positions:[],live_at:null}; const list=db[o.broker].positions; let p=list.find(x=>x.symbol===o.symbol);
       if(!p){ p={symbol:o.symbol,name:o.name||o.symbol,qty:0,unit_cost:0,price:o.price||0}; list.push(p); }
       p.qty=o.qty; p.unit_cost=o.unit_cost; if(o.name) p.name=o.name; if(o.div_per_share!=null) p.div_per_share=o.div_per_share; }
     else if(o.op==="remove_position"){ db[o.broker].positions=db[o.broker].positions.filter(x=>x.symbol!==o.symbol); }
@@ -746,11 +775,22 @@ $("#segHist").addEventListener("click",e=>{ const b=e.target.closest("button"); 
 $("#btnSnap").onclick=snapshot;
 $("#btnAddAcc").onclick=()=>editAccount(null);
 $("#ibManualSave").onclick=()=>guarded($("#ibManualSave"),async()=>{ const v=parseFloat($("#ibManualVal").value)||0; await save(db=>{db.ibkr.manual_value=v;},"data: IBKR手入力"); toast("保存しました"); });
-$("#btnRefresh").onclick=()=>guarded($("#btnRefresh"),async()=>{
-  const before=DB.updated_at; await gh.dispatch(); toast("GitHubで取得を開始しました。1〜2分で反映されます",4000);
+async function refreshNow(auto){
+  const before=DB.updated_at; await gh.dispatch(); ls.set("at_last_dispatch",String(Date.now()));
+  const note=$("#heroMeta"); const mark='<span class="refresh-note">・最新の株価を取得中…（1〜2分）</span>';
+  if(note) note.insertAdjacentHTML("beforeend",mark);
+  if(!auto) toast("GitHubで取得を開始しました。1〜2分で反映されます",4000);
   for(let i=0;i<14;i++){ await new Promise(r=>setTimeout(r,15000)); try{ await load(); }catch(e){} if(DB.updated_at!==before){ render(); toast("最新のデータに更新しました"); return; } }
-  toast("まだ反映されていません。少し後にページを開き直してください",5000);
-});
+  render(); if(!auto) toast("まだ反映されていません。少し後にページを開き直してください",5000);
+}
+$("#btnRefresh").onclick=()=>guarded($("#btnRefresh"),()=>refreshNow(false));
+/* GitHubの予約実行は1日数回に間引かれることがあるので、開いたときに30分以上古ければ取りに行く */
+async function autoRefreshIfStale(){
+  if(!gh.token()) return;
+  const age=Date.now()-new Date(DB.updated_at||0).getTime(), last=+(ls.get("at_last_dispatch")||0);
+  if(age<30*60e3||Date.now()-last<10*60e3) return;
+  try{ await refreshNow(true); }catch(e){ console.warn(e); }
+}
 $("#setConnSave").onclick=()=>guarded($("#setConnSave"),async()=>{ ls.set("at_repo",$("#setRepo").value.trim()); const t=$("#setToken").value.trim();
   if(t){ MEMTOKEN=t; ls.set("at_token",t); await save(db=>{ db.secrets={...(db.secrets||{}),gh_token:t}; },"data: トークンを更新"); }
   $("#setToken").value=""; renderSettings(); toast(t?"トークンを保存しました（全端末で使えます）":"保存しました"); });
@@ -764,12 +804,18 @@ $("#btnBackup").onclick=async()=>{ try{ const {secrets,...rest}=DB; await naviga
 $("#btnLock").onclick=()=>{ ss.del("at_pw"); location.reload(); };
 
 /* ====================== ロック・初期設定 ====================== */
+const JP_DEFAULT=[{symbol:"8035",name:"東京エレクトロン",qty:300,unit_cost:8150,price:8150},{symbol:"7974",name:"任天堂",qty:200,unit_cost:8320,price:8320}];
 async function unlock(pw){
   PW=pw;
   const ok=await load();
   if(!ok){ PW=null; throw Object.assign(new Error("まだデータがありません。「初期設定」から始めてください"),{nodata:true}); }
   $("#lockView").classList.add("hidden"); $("#appView").classList.remove("hidden");
   render(); showView((location.hash||"#dash").slice(1)||"dash");
+  if(!DB.jp){
+    try{ await save(db=>{ if(db.jp) return; db.jp={positions:JP_DEFAULT.map(p=>({...p})),live_at:null}; db.manual=db.manual.filter(m=>!["jp_tel","jp_nin"].includes(m.id)); },"data: 日本株を表に移行"); toast("日本株を「株」タブの表に移しました",4000); }
+    catch(e){ console.warn(e); }
+  }
+  autoRefreshIfStale();
   const local=ls.get("at_token");
   if(local&&(!DB.secrets||DB.secrets.gh_token!==local)){
     try{ await save(db=>{ db.secrets={...(db.secrets||{}),gh_token:local}; },"data: トークンを暗号化して保存"); toast("この端末のトークンをデータに保存しました。他の端末でもパスワードだけで使えます",4500); }
