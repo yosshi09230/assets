@@ -171,7 +171,7 @@ tbody tr:hover td{background:var(--surface-2)}
     <p class="sub" id="lockMsg">パスワードを入力してください。</p>
     <form id="lockForm">
       <input type="password" id="lockPw" autocomplete="current-password" placeholder="パスワード">
-      <label class="row" style="margin-top:10px;font-size:13px;color:var(--text-2)"><input type="checkbox" id="lockRemember" style="width:auto"> このタブを閉じるまで覚えておく</label>
+      <label class="row" style="margin-top:10px;font-size:13px;color:var(--text-2)"><input type="checkbox" id="lockRemember" style="width:auto" checked> この端末で覚えておく（次からパスワード不要）</label>
       <div class="row" style="margin-top:14px"><button class="btn primary" type="submit" id="lockBtn">開く</button><span class="spacer"></span><button class="btn ghost small" type="button" id="toSetup">初期設定</button></div>
       <div class="err" id="lockErr"></div>
     </form>
@@ -349,7 +349,7 @@ tbody tr:hover td{background:var(--surface-2)}
     <div class="card">
       <h2>動作ログ</h2>
       <div class="log" id="logBox"></div>
-      <div class="row" style="margin-top:12px"><button class="btn" id="btnBackup">バックアップをコピー</button><button class="btn" id="btnLock">ロックする</button></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="btnBackup">バックアップをコピー</button><button class="btn" id="btnLock">ロックする（この端末の記憶を消す）</button></div>
       <div class="muted" style="margin-top:6px">バックアップは復号した中身（JSON）をクリップボードにコピーします。扱いに注意してください。</div>
     </div>
   </div>
@@ -392,7 +392,7 @@ const fmtDate = (t,withTime=true) => { const j=J(t); const p=n=>String(n).padSta
 const jstYearStart = y => Date.UTC(y,0,1)-9*3600e3;
 const ago = t => { if(!t) return "未取得"; const m=(Date.now()-new Date(t))/60000; if(m<1)return"たった今"; if(m<60)return Math.round(m)+"分前"; if(m<1440)return Math.round(m/60)+"時間前"; return Math.round(m/1440)+"日前"; };
 function toast(msg,ms=2600){ const t=$("#toast"); t.textContent=msg; t.classList.remove("hidden"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.add("hidden"),ms); }
-const ls = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
+const ls = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}, del(k){try{localStorage.removeItem(k)}catch(e){}} };
 const ss = { get(k){try{return sessionStorage.getItem(k)}catch(e){return null}}, set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}, del(k){try{sessionStorage.removeItem(k)}catch(e){}} };
 
 /* ====================== 暗号化（Python側と同じ形式） ====================== */
@@ -876,7 +876,7 @@ $("#codePreview").onclick=()=>{ const out=$("#codeOut"); out.classList.remove("h
   catch(e){ pendingOps=null; out.innerHTML=`<div class="warn">${esc(e.message)}</div>`; $("#codeApply").disabled=true; } };
 $("#codeApply").onclick=()=>guarded($("#codeApply"),async()=>{ const ops=pendingOps, cid=pendingId; await save(db=>applyOps(db,ops,cid),"data: 更新コードを取り込み"); $("#codeIn").value=""; $("#codeOut").classList.add("hidden"); $("#codeApply").disabled=true; toast("取り込みました"); });
 $("#btnBackup").onclick=async()=>{ try{ const {secrets,...rest}=DB; await navigator.clipboard.writeText(JSON.stringify(rest)); toast("コピーしました（トークンは除いています）"); }catch(e){ toast("コピーできませんでした"); } };
-$("#btnLock").onclick=()=>{ ss.del("at_pw"); location.reload(); };
+$("#btnLock").onclick=()=>{ ss.del("at_pw"); ls.del("at_pw"); location.reload(); };
 
 /* ====================== ロック・初期設定 ====================== */
 const JP_DEFAULT=[{symbol:"8035",name:"東京エレクトロン",qty:300,unit_cost:8150,price:8150},{symbol:"7974",name:"任天堂",qty:200,unit_cost:8320,price:8320}];
@@ -899,7 +899,7 @@ async function unlock(pw){
 }
 $("#lockForm").addEventListener("submit",async e=>{ e.preventDefault(); const pw=$("#lockPw").value; if(!pw) return;
   $("#lockErr").textContent=""; $("#lockBtn").disabled=true; $("#lockBtn").textContent="確認中…";
-  try{ await unlock(pw); if($("#lockRemember").checked) ss.set("at_pw",pw); }
+  try{ await unlock(pw); if($("#lockRemember").checked) ls.set("at_pw",pw); }
   catch(err){ $("#lockErr").textContent = err.nodata?err.message : (err.name==="OperationError"?"パスワードが違います":(err.message||"開けませんでした")); }
   finally{ $("#lockBtn").disabled=false; $("#lockBtn").textContent="開く"; } });
 $("#toSetup").onclick=()=>{ $("#lockView").classList.add("hidden"); $("#setupView").classList.remove("hidden"); $("#suRepo").value=gh.repo(); };
@@ -919,7 +919,7 @@ $("#suGo").onclick=()=>guarded($("#suGo"),async()=>{
     $("#setupView").classList.add("hidden"); await unlock(p1); toast("初期設定が完了しました",4000);
   }catch(e){ $("#suErr").textContent=e.message; }
 });
-(async()=>{ const pw=ss.get("at_pw"); if(pw){ try{ await unlock(pw); }catch(e){ ss.del("at_pw"); } } })();
+(async()=>{ const pw=ls.get("at_pw")||ss.get("at_pw"); if(pw){ try{ await unlock(pw); }catch(e){ ss.del("at_pw"); if(e&&e.name==="OperationError") ls.del("at_pw"); } } })();
 </script>
 </body>
 </html>
