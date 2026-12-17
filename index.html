@@ -309,7 +309,7 @@ tbody tr:hover td{background:var(--surface-2)}
   <div class="row"><h2 style="margin:0;font-size:18px">履歴</h2><span class="spacer"></span>
     <div class="seg" id="segHist"><button data-h="rec" class="on">記録のみ</button><button data-h="daily">毎日</button><button data-h="all">すべて</button></div>
   </div>
-  <div class="card" style="margin-top:12px"><div class="table-wrap"><table id="tblHist"><thead><tr><th>日時</th><th class="l">種類</th><th>総資産</th><th>前の行から</th><th>ドル円</th><th class="l">メモ</th><th></th></tr></thead><tbody></tbody></table></div></div>
+  <div class="card" style="margin-top:12px"><div class="table-wrap"><table id="tblHist"><thead><tr><th>日時</th><th class="l">種類</th><th>総資産</th><th>前の行から</th><th>年初来</th><th>ドル円</th><th class="l">メモ</th><th></th></tr></thead><tbody></tbody></table></div></div>
 </section>
 
 <!-- 年次 -->
@@ -734,8 +734,9 @@ function renderHistory(){
   let H=hist();
   if(UI.hist==="rec") H=H.filter(h=>h.kind!=="auto"||h.memo);
   else if(UI.hist==="daily"){ const last={}; H.forEach((h,i)=>{ if(h.kind==="auto") last[h.t.slice(0,10)]=i; }); H=H.filter((h,i)=>h.kind!=="auto"||h.memo||last[h.t.slice(0,10)]===i); }
+  const Y0={}; hist().forEach(h=>{ const y=J(h.t).y; if(!(y in Y0)) Y0[y]=h; });
   const kind={auto:'<span class="tag auto">自動</span>',snapshot:'<span class="tag memo">記録</span>',import:'<span class="tag">シート</span>'};
-  const rows=H.map((h,i)=>{ const d=i?h.jpy-H[i-1].jpy:null; return `<tr><td class="num">${fmtDate(h.t,h.kind!=="import")}</td><td class="l">${kind[h.kind]||""}</td><td class="num">${fmtJ(h.jpy)}</td><td class="num ${cls(d)}">${d==null?"":fmtJ(d,true)}</td><td class="num">${h.fx?fmtN(h.fx,2):""}</td><td class="l" style="white-space:normal;min-width:180px">${esc(h.memo)}</td><td><button class="btn small ghost" data-t="${esc(h.t)}">編集</button></td></tr>`; });
+  const rows=H.map((h,i)=>{ const d=i?h.jpy-H[i-1].jpy:null; const b0=Y0[J(h.t).y]; const yd=(b0&&b0!==h)?h.jpy-b0.jpy:null; return `<tr><td class="num">${fmtDate(h.t,h.kind!=="import")}</td><td class="l">${kind[h.kind]||""}</td><td class="num">${fmtJ(h.jpy)}</td><td class="num ${cls(d)}">${d==null?"":fmtJ(d,true)}</td><td class="num ${cls(yd)}">${yd==null?"":fmtJ(yd,true)+"<br><small>"+fmtP(b0.jpy?yd/b0.jpy:null)+"</small>"}</td><td class="num">${h.fx?fmtN(h.fx,2):""}</td><td class="l" style="white-space:normal;min-width:180px">${esc(h.memo)}</td><td><button class="btn small ghost" data-t="${esc(h.t)}">編集</button></td></tr>`; });
   $("#tblHist tbody").innerHTML=rows.reverse().join("");
   $$("#tblHist [data-t]").forEach(b=>b.onclick=()=>editHistory(b.dataset.t));
 }
