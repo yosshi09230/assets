@@ -237,7 +237,7 @@ tbody tr:hover td{background:var(--surface-2)}
 
   <div class="card dash-stocks" style="margin-top:16px">
     <div class="row" style="margin-bottom:2px"><h2 style="margin:0">株の損益</h2><span class="spacer"></span><button class="btn small ghost" id="toStocks">株の画面へ</button></div>
-    <div class="muted">購入金額に対するトータル損益です。ドルの株は今のドル円で円にしています。IBKRは初期入金との差です。</div>
+    <div class="muted">購入金額に対するトータル損益です。ドルの株は今のドル円で円にしています。IBKRは出金も含めた入金との差です。</div>
     <div class="mlist" id="dashStocks"></div>
   </div>
 
@@ -334,7 +334,9 @@ tbody tr:hover td{background:var(--surface-2)}
       <h2>自動反映の設定</h2>
       <label class="f">毎月のQQQ積立額（ドル）</label><input type="number" id="setQqq">
       <label class="f">配当の源泉税率（%）</label><input type="number" id="setTax" step="0.1">
-      <label class="f">IBKRの初期入金額（ドル）</label><input type="number" id="setIbDep" step="0.01">
+      <label class="f">IBKRへの入金の合計（ドル）</label><input type="number" id="setIbDep" step="0.01">
+      <label class="f">IBKRからの出金の合計（ドル）</label><input type="number" id="setIbWd" step="0.01">
+      <div class="muted">IBKRのトータル損益は「今の評価額＋出金の合計−入金の合計」です。入出金したらここを書き換えてください。</div>
       <label class="f">更新が古いと知らせる日数</label><input type="number" id="setStale">
       <label class="f">ドル円を手動で固定（空欄なら自動）</label><input type="number" id="setFx" step="0.001">
       <div class="row" style="margin-top:12px"><button class="btn primary" id="setSave">保存</button></div>
@@ -497,12 +499,27 @@ function totals(db){
   const jpy=usd*fx+parts.jpy+parts.jp_stock; return {jpy,usd:jpy/fx,fx,parts};
 }
 const hist = () => [...DB.history].sort((a,b)=>a.t<b.t?-1:1);
-/* 株の評価額と損益（購入金額に対するトータル損益）。IBKRは初期入金との差。 */
+/* IBKRの含み損益（今の保有銘柄の、取得単価からの損益の合計） */
+function ibUnreal(ib){
+  if(!ib.positions||!ib.positions.length) return null;
+  let v=0,c=0; for(const p of ib.positions){ const r=(p.currency||"USD")!=="USD"?(p.fx_to_base||1):1, m=p.mult||1;
+    const val=(["STK","ETF"].includes(p.asset||"STK")&&p.price)?p.qty*p.price*m*r:(p.mark_value||0)*r;
+    v+=val; c+=p.qty*(p.unit_cost||0)*m*r; }
+  return c?{pl:v-c,cost:c,plp:(v-c)/c}:null;
+}
+/* IBKRの自動取得が止まっていたら、その文を返す */
+function ibFlexIssue(ib){
+  const e=ib.flex_error;
+  if(e&&(!ib.flex_at||e.t>ib.flex_at)) return `IBKRの自動取得に失敗しています（${fmtDate(e.t)}）：${esc(e.msg||"")}`;
+  if(ib.flex_at&&Date.now()-new Date(ib.flex_at).getTime()>3*864e5) return `IBKRの自動取得が3日以上止まっています（最後の取得 ${fmtDate(ib.flex_at)}）。トークンの期限を確認してください。`;
+  return "";
+}
+/* 株の評価額と損益（購入金額に対するトータル損益）。IBKRは出金も含めた入金との差。 */
 function stockPL(db){
-  const fx=db.fx.rate, ib=db.ibkr, ft=db.firstrade, dep=+(db.settings.ibkr_initial_deposit||0);
-  const ibv=ibkrValue(ib);
+  const fx=db.fx.rate, ib=db.ibkr, ft=db.firstrade, dep=+(db.settings.ibkr_initial_deposit||0), wd=+(db.settings.ibkr_withdrawn||0);
+  const ibv=ibkrValue(ib), U=ibUnreal(ib);
   let ibPl=null, ibBase=null;
-  if(dep){ ibPl=ibv-dep; ibBase=dep; }
+  if(dep){ ibPl=ibv+wd-dep; ibBase=dep; }
   else if(ib.positions&&ib.positions.length){
     const c=ib.positions.reduce((a,p)=>a+p.qty*(p.unit_cost||0)*(((p.currency||"USD")!=="USD")?(p.fx_to_base||1):1),0);
     if(c){ ibBase=c; ibPl=(ibv-(+ib.cash||0))-c; }
@@ -510,7 +527,7 @@ function stockPL(db){
   const ftCost=ft.positions.reduce((a,p)=>a+p.qty*p.unit_cost,0), ftv=ftValue(ft), ftPos=ftv-(+ft.cash||0);
   const jp=db.jp||{positions:[]}, jpv=jpValue(db), jpCost=jp.positions.reduce((a,p)=>a+p.qty*p.unit_cost,0);
   const r={
-    ibkr:{name:"IBKR",value:ibv,pl:ibPl,base:ibBase,usd:true,manual:!(ib.positions&&ib.positions.length),noDep:!dep},
+    ibkr:{name:"IBKR",value:ibv,pl:ibPl,base:ibBase,usd:true,manual:!(ib.positions&&ib.positions.length),noDep:!dep,dep,wd,upl:U?U.pl:null,ucost:U?U.cost:null},
     firstrade:{name:"Firstrade",value:ftv,pl:ftCost?ftPos-ftCost:null,base:ftCost||null,usd:true},
     jp_stock:{name:"日本株",value:jpv,pl:jpCost?jpv-jpCost:null,base:jpCost||null,usd:false,show:jp.positions.length>0},
   };
@@ -558,7 +575,7 @@ function renderDashStocks(){
   const S=stockPL(DB), keys=["ibkr","firstrade","jp_stock"].filter(k=>S[k].show!==false);
   let v=0,pl=0,base=0;
   const rows=keys.map(k=>{ const x=S[k]; v+=x.valueJ; if(x.plJ!=null){pl+=x.plJ; base+=x.baseJ;}
-    const sub=x.usd?fmtU(x.value)+(k==="ibkr"&&x.noDep?" ・ 初期入金が未設定":""):"";
+    const sub=x.usd?fmtU(x.value)+(k==="ibkr"&&x.noDep?" ・ 入金の合計が未設定":"")+(k==="ibkr"&&ibFlexIssue(DB.ibkr)?' ・ <span class="stale-note">自動取得が止まっています</span>':""):"";
     return `<div class="mrow"><div class="l1"><span class="nm">${esc(x.name)}</span><span class="v num">${fmtJ(x.valueJ)}</span></div><div class="l2"><span class="muted num">${sub}</span>${plTxt(x.plJ,x.plp,fmtJ)}</div></div>`; });
   rows.push(`<div class="mrow total"><div class="l1"><span class="nm"><b>株 合計</b></span><span class="v num">${fmtJ(v)}</span></div><div class="l2"><span class="muted num">${base?"購入金額 "+fmtJ(base):""}</span>${plTxt(base?pl:null,base?pl/base:null,fmtJ)}</div></div>`);
   $("#dashStocks").innerHTML=rows.join("");
@@ -644,7 +661,7 @@ function drawYears(H,T){
 function stockTable(el,positions,total,opts={},ml){
   const cols=[["symbol","銘柄",1],["qty","株数"],["price","株価"],["value","評価額"],["cost","取得額"],["pl","損益"],["plp","損益率"],["w","比率"]];
   const M=(v,sign,d)=>opts.jpy?fmtJ(v,sign):fmtU(v,sign,d);
-  const rows=positions.map(p=>{const value=p.qty*p.price*(p.rate||1)||p.mark_value||0, cost=p.qty*p.unit_cost*(p.rate||1); return {...p,value,cost,pl:value-cost,plp:cost?(value-cost)/cost:null,w:total?value/total:0};});
+  const rows=positions.map(p=>{const m=p.mult||1, value=p.qty*p.price*m*(p.rate||1)||(p.mark_value||0)*(p.rate||1), cost=p.qty*p.unit_cost*m*(p.rate||1); return {...p,value,cost,pl:value-cost,plp:cost?(value-cost)/cost:null,w:total?value/total:0};});
   const {key,dir}=UI.sort; rows.sort((a,b)=>key==="symbol"?dir*String(a.symbol).localeCompare(b.symbol):dir*((a[key]??-1e18)-(b[key]??-1e18)));
   const sumV=rows.reduce((a,r)=>a+r.value,0), sumC=rows.reduce((a,r)=>a+r.cost,0);
   el.innerHTML=`<thead><tr>${cols.map(c=>`<th class="sortable ${c[2]?"l":""}" data-k="${c[0]}">${c[1]}${key===c[0]?(dir>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>`+
@@ -668,20 +685,22 @@ function renderStocks(){
     $("#stTotalJpy").innerHTML=fmtJ((ibv+ftv)*fx+jpv)+"（日本株込み）"+(base?`<div>損益 <span class="${cls(pl)}">${fmtJ(pl,true)}（${fmtP(pl/base)}）</span></div>`:""); }
   secSum($("#jpSum"),S.jp_stock,fmtJ,jp.positions.length?`取得額 ${fmtJ(jpCost)} ・ ≈ ${fmtU(jpv/fx)}`:"保有なし");
   secSum($("#ftSum"),S.firstrade,fmtU,`取得額 ${fmtU(S.firstrade.base)} ・ 現金 ${fmtU(+ft.cash||0)} を含む ・ ≈ ${fmtJ(S.firstrade.valueJ)}`);
-  secSum($("#ibSum"),S.ibkr,fmtU,S.ibkr.noDep?(S.ibkr.base?`取得額 ${fmtU(S.ibkr.base)} からの損益 ・ ≈ ${fmtJ(S.ibkr.valueJ)}`:"設定画面で「IBKRの初期入金額」を入れると損益が出ます"):`初期入金 ${fmtU(dep,false,2)} から ・ ≈ ${fmtJ(S.ibkr.valueJ)}`);
+  { const I=S.ibkr, unreal=I.upl!=null?`<div>含み損益（今の保有銘柄） ${plTxt(I.upl,I.upl/I.ucost,fmtU)}</div>`:"";
+    secSum($("#ibSum"),I,fmtU,(I.noDep?(I.base?`取得額 ${fmtU(I.base)} からの損益 ・ ≈ ${fmtJ(I.valueJ)}`:"設定画面で「IBKRへの入金の合計」を入れるとトータル損益が出ます"):`トータル損益：入金 ${fmtU(I.dep,false,2)}・出金 ${fmtU(I.wd,false,2)} から ・ ≈ ${fmtJ(I.valueJ)}`)+unreal); }
   $("#stJp").textContent=fmtJ(jpv);
   $("#stJpSub").innerHTML=jp.positions.length?`取得額 ${fmtJ(jpCost)} から <span class="${cls(jpv-jpCost)}">${fmtJ(jpv-jpCost,true)}（${fmtP(jpCost?(jpv-jpCost)/jpCost:null)}）</span><div class="muted">≈ ${fmtU(jpv/fx)}</div>`:"保有なし";
   $("#jpMeta").innerHTML=`<span class="tag auto">株価は自動</span> 最終取得: ${jp.live_at?fmtDate(jp.live_at)+"（"+ago(jp.live_at)+"）":"まだ取得していません"} ・ 取引時間外は前日の終値です`;
   stockTable($("#tblJp"),jp.positions,jpv,{jpy:true,color:"--s6"},$("#mlJp"));
   $("#stIb").textContent=fmtU(ibv);
-  $("#stIbSub").innerHTML=dep?`初期入金 ${fmtU(dep,false,2)} から <span class="${cls(ibv-dep)}">${fmtU(ibv-dep,true)}（${fmtP((ibv-dep)/dep)}）</span>`:"";
+  $("#stIbSub").innerHTML=(dep?`トータル損益 <span class="${cls(S.ibkr.pl)}">${fmtU(S.ibkr.pl,true)}（${fmtP(S.ibkr.plp)}）</span>`:"")+(S.ibkr.upl!=null?`<div>含み損益 <span class="${cls(S.ibkr.upl)}">${fmtU(S.ibkr.upl,true)}（${fmtP(S.ibkr.upl/S.ibkr.ucost)}）</span></div>`:"");
   const ftCost=ft.positions.reduce((a,p)=>a+p.qty*p.unit_cost,0), ftPos=ftv-(+ft.cash||0);
   $("#stFt").textContent=fmtU(ftv);
   $("#stFtSub").innerHTML=`取得額 ${fmtU(ftCost)} から <span class="${cls(ftPos-ftCost)}">${fmtU(ftPos-ftCost,true)}（${fmtP((ftPos-ftCost)/ftCost)}）</span>`;
   const hasIb=ib.positions&&ib.positions.length;
   $("#ibManualBox").classList.toggle("hidden",!!hasIb); $("#ibTableBox").classList.toggle("hidden",!hasIb);
   $("#ibManualVal").value=ib.manual_value??"";
-  $("#ibMeta").innerHTML=hasIb?`<span class="tag auto">自動</span> 保有: ${ago(ib.flex_at)}に取得 ・ 株価: ${ago(ib.live_at)}`:`<span class="tag manual">手入力</span>`;
+  { const iss=ibFlexIssue(ib);
+    $("#ibMeta").innerHTML=(hasIb?`<span class="tag auto">自動</span> 保有: ${ago(ib.flex_at)}に取得 ・ 株価: ${ago(ib.live_at)}`:`<span class="tag manual">手入力</span>`)+(iss?` <span class="stale-note">${iss}</span>`:""); }
   if(hasIb) stockTable($("#tblIb"),ib.positions.map(p=>({...p,rate:(p.currency||"USD")!=="USD"?(p.fx_to_base||1):1})),ibv,{cash:+ib.cash||0,color:"--s1"},$("#mlIb"));
   $("#ftMeta").innerHTML=`<span class="tag auto">株価は自動</span> 株数は取り込み（${fmtDate(ft.imported_at,false)}）＋自動の推定反映`;
   stockTable($("#tblFt"),ft.positions,ftv,{cash:+ft.cash||0,color:"--s2"},$("#mlFt"));
@@ -798,7 +817,7 @@ function renderSettings(){
   const s=DB.settings;
   $("#setRepo").value=gh.repo(); $("#setConnState").textContent=(DB.secrets&&DB.secrets.gh_token)?"トークン設定済み（暗号化してデータに保存・全端末で有効）":gh.token()?"この端末のみ設定済み":"トークン未設定";
   $("#setQqq").value=s.qqq_monthly_usd; $("#setTax").value=((s.div_withholding??0.1)*100).toFixed(1);
-  $("#setIbDep").value=s.ibkr_initial_deposit; $("#setStale").value=s.stale_days; $("#setFx").value=s.fx_manual||"";
+  $("#setIbDep").value=s.ibkr_initial_deposit; $("#setIbWd").value=s.ibkr_withdrawn||0; $("#setStale").value=s.stale_days; $("#setFx").value=s.fx_manual||"";
   $("#logBox").innerHTML=[...(DB.log||[])].reverse().map(l=>`<div class="${l.level}">${fmtDate(l.t)}　${esc(l.msg)}</div>`).join("");
 }
 
@@ -870,7 +889,7 @@ async function autoRefreshIfStale(){
 $("#setConnSave").onclick=()=>guarded($("#setConnSave"),async()=>{ ls.set("at_repo",$("#setRepo").value.trim()); const t=$("#setToken").value.trim();
   if(t){ MEMTOKEN=t; ls.set("at_token",t); await save(db=>{ db.secrets={...(db.secrets||{}),gh_token:t}; },"data: トークンを更新"); }
   $("#setToken").value=""; renderSettings(); toast(t?"トークンを保存しました（全端末で使えます）":"保存しました"); });
-$("#setSave").onclick=()=>guarded($("#setSave"),async()=>{ const s={qqq_monthly_usd:parseFloat($("#setQqq").value)||0,div_withholding:(parseFloat($("#setTax").value)||0)/100,ibkr_initial_deposit:parseFloat($("#setIbDep").value)||0,stale_days:parseInt($("#setStale").value)||30,fx_manual:parseFloat($("#setFx").value)||null};
+$("#setSave").onclick=()=>guarded($("#setSave"),async()=>{ const s={qqq_monthly_usd:parseFloat($("#setQqq").value)||0,div_withholding:(parseFloat($("#setTax").value)||0)/100,ibkr_initial_deposit:parseFloat($("#setIbDep").value)||0,ibkr_withdrawn:parseFloat($("#setIbWd").value)||0,stale_days:parseInt($("#setStale").value)||30,fx_manual:parseFloat($("#setFx").value)||null};
   await save(db=>{ Object.assign(db.settings,s); if(s.fx_manual) db.fx={rate:s.fx_manual,at:nowIso(),source:"手動"}; },"data: 設定を変更"); toast("保存しました"); });
 $("#codePreview").onclick=()=>{ const out=$("#codeOut"); out.classList.remove("hidden");
   try{ const c=parseCode($("#codeIn").value); pendingOps=c.ops||[]; pendingId=c.id||null; out.innerHTML=`<div><b>${esc(c.title||"更新コード")}</b>（${pendingOps.length}件）</div>`+pendingOps.map(o=>`<div>・${esc(describeOp(o))}</div>`).join(""); $("#codeApply").disabled=false; }

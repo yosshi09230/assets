@@ -143,34 +143,68 @@ def ibkr_flex(db):
         if xml is None:
             raise RuntimeError("レポート作成待ちがタイムアウト")
     except Exception as e:
-        log(db, "warn", f"IBKR Flexの取得に失敗（前回値を使用）: {e}")
+        flex_failed(db, e)
         return
 
-    positions = []
+    raw = []
     for op in xml.iter("OpenPosition"):
         a = op.attrib
         if a.get("levelOfDetail", "SUMMARY").upper() not in ("SUMMARY", ""):
             continue
         f = lambda k: float(a.get(k) or 0)
-        positions.append({
+        raw.append({
             "symbol": a.get("symbol", ""), "name": a.get("description", ""),
             "asset": a.get("assetCategory", "STK"), "currency": a.get("currency", "USD"),
             "qty": f("position"), "unit_cost": f("costBasisPrice"), "price": f("markPrice"),
-            "mark_value": f("positionValue"), "fx_to_base": float(a.get("fxRateToBase") or 1),
+            "mark_value": f("positionValue"), "fxb": float(a.get("fxRateToBase") or 1),
+            "mult": float(a.get("multiplier") or 1) or 1,
         })
+
+    # 口座の基準通貨（円などドル以外でも、ページではすべてドルで持つ）
+    base = None
+    for ai in xml.iter("AccountInformation"):
+        base = (ai.attrib.get("currency") or "").upper() or base
+    usd_rates = [p["fxb"] for p in raw if p["currency"] == "USD" and p["fxb"] > 0]
+    if base == "USD" or (base is None and (not usd_rates or abs(usd_rates[0] - 1) < 1e-9)):
+        base, base_per_usd = base or "USD", 1.0
+    elif usd_rates:
+        base_per_usd = usd_rates[0]
+    elif base == "JPY":
+        base_per_usd = float(db["fx"]["rate"])
+    else:
+        flex_failed(db, f"口座の基準通貨（{base or '不明'}）をドルに換算できません")
+        return
+
+    positions = []
+    for p in raw:
+        fxb = p.pop("fxb")
+        p["fx_to_base"] = fxb / base_per_usd  # この銘柄の通貨 → ドル
+        positions.append(p)
     cash = None
     for c in xml.iter("CashReportCurrency"):
         if c.attrib.get("currency") == "BASE_SUMMARY":
-            cash = float(c.attrib.get("endingCash") or 0)
+            cash = float(c.attrib.get("endingCash") or 0) / base_per_usd
     nav = None
     for n in xml.iter("EquitySummaryByReportDateInBase"):
-        nav = float(n.attrib.get("total") or 0)
+        nav = float(n.attrib.get("total") or 0) / base_per_usd
     ib["positions"] = positions
     if cash is not None:
-        ib["cash"] = cash
-    ib["nav"] = nav
+        ib["cash"] = round(cash, 2)
+    ib["nav"] = round(nav, 2) if nav is not None else None
+    ib["base_currency"] = base
     ib["flex_at"] = now_iso()
-    log(db, "info", f"IBKR Flex取得: {len(positions)}銘柄, 現金 {ib.get('cash')}")
+    ib.pop("flex_error", None)
+    log(db, "info", f"IBKR Flex取得: {len(positions)}銘柄, 現金 ${ib.get('cash')}（基準通貨 {base}）")
+
+
+def flex_failed(db, e):
+    """失敗を記録してページに出す。同じエラーはログに何度も書かない。"""
+    ib = db["ibkr"]
+    msg = str(e)[:200]
+    prev = ib.get("flex_error") or {}
+    if prev.get("msg") != msg:
+        log(db, "warn", f"IBKR Flexの取得に失敗（前回値を使用）: {msg}")
+    ib["flex_error"] = {"t": now_iso(), "msg": msg}
 
 
 # ---------- Firstrade（配当と積立の自動反映） ----------
