@@ -498,6 +498,10 @@ function totals(db){
   for(const m of db.manual){ if(m.currency==="USD"){ usd+=m.value; parts[m.category==="crypto"?"crypto":"usd_cash"]+=m.value; } else parts.jpy+=m.value; }
   const jpy=usd*fx+parts.jpy+parts.jp_stock; return {jpy,usd:jpy/fx,fx,parts};
 }
+/* 年初来の基準：シートの1/1の記録があればそれ、なければ前年の最後の記録（＝前年の着地） */
+function yearBase(H,y){
+  return H.find(h=>h.kind==="import"&&fmtDate(h.t,false)===`${y}/1/1`) || [...H].reverse().find(h=>new Date(h.t).getTime()<jstYearStart(y));
+}
 const hist = () => [...DB.history].sort((a,b)=>a.t<b.t?-1:1);
 /* IBKRの含み損益（今の保有銘柄の、取得単価からの損益の合計） */
 function ibUnreal(ib){
@@ -562,7 +566,7 @@ function renderDash(){
   setKpi("k24",p24?T.jpy-p24.jpy:null,p24?fmtP((T.jpy-p24.jpy)/p24.jpy):"自動記録が24時間分たまると表示");
   // 年初来
   const y=J(Date.now()).y; $("#kYtdLabel").textContent=`${y}年 年初来`;
-  const base=[...H].reverse().find(h=>fmtDate(h.t,false)===`${y}/1/1`) || [...H].reverse().find(h=>new Date(h.t).getTime()<jstYearStart(y));
+  const base=yearBase(H,y);
   setKpi("kYtd",base?T.jpy-base.jpy:null,base?`${fmtDate(base.t,false)} ${fmtJ(base.jpy)} から ${fmtP((T.jpy-base.jpy)/base.jpy)}`:"");
   // 最高
   const mx=H.reduce((m,h)=>h.jpy>(m?m.jpy:-Infinity)?h:m,null); const maxV=Math.max(mx?mx.jpy:0,T.jpy);
@@ -753,7 +757,7 @@ function renderHistory(){
   let H=hist();
   if(UI.hist==="rec") H=H.filter(h=>h.kind!=="auto"||h.memo);
   else if(UI.hist==="daily"){ const last={}; H.forEach((h,i)=>{ if(h.kind==="auto") last[h.t.slice(0,10)]=i; }); H=H.filter((h,i)=>h.kind!=="auto"||h.memo||last[h.t.slice(0,10)]===i); }
-  const Y0={}; hist().forEach(h=>{ const y=J(h.t).y; if(!(y in Y0)) Y0[y]=h; });
+  const HA=hist(), Y0={}; HA.forEach(h=>{ const y=J(h.t).y; if(!(y in Y0)) Y0[y]=yearBase(HA,y)||h; });
   const kind={auto:'<span class="tag auto">自動</span>',snapshot:'<span class="tag memo">記録</span>',import:'<span class="tag">シート</span>'};
   const rows=H.map((h,i)=>{ const d=i?h.jpy-H[i-1].jpy:null; const b0=Y0[J(h.t).y]; const yd=(b0&&b0!==h)?h.jpy-b0.jpy:null; return `<tr><td class="num">${fmtDate(h.t,h.kind!=="import")}</td><td class="l">${kind[h.kind]||""}</td><td class="num">${fmtJ(h.jpy)}</td><td class="num ${cls(d)}">${d==null?"":fmtJ(d,true)}</td><td class="num ${cls(yd)}">${yd==null?"":fmtJ(yd,true)+"<br><small>"+fmtP(b0.jpy?yd/b0.jpy:null)+"</small>"}</td><td class="num">${h.fx?fmtN(h.fx,2):""}</td><td class="l" style="white-space:normal;min-width:180px">${esc(h.memo)}</td><td><button class="btn small ghost" data-t="${esc(h.t)}">編集</button></td></tr>`; });
   $("#tblHist tbody").innerHTML=rows.reverse().join("");
@@ -762,12 +766,14 @@ function renderHistory(){
 function editHistory(t){
   const h=DB.history.find(x=>x.t===t);
   openModal(`<h2>記録を編集</h2><div class="sub">${fmtDate(h.t)} ・ ${fmtJ(h.jpy)}</div>
+    <label class="f">日時（日本時間）</label><input type="datetime-local" id="ehTime" step="60" value="${(()=>{const j=J(h.t),p=n=>String(n).padStart(2,"0");return `${j.y}-${p(j.m)}-${p(j.d)}T${p(j.h)}:${p(j.mi)}`;})()}">
     <label class="f">総資産（円）</label><input type="number" id="ehVal" value="${h.jpy}">
     <label class="f">メモ</label><textarea id="ehMemo" rows="3">${esc(h.memo)}</textarea>
     <div class="row" style="margin-top:16px"><button class="btn primary" id="ehSave">保存</button><button class="btn" id="ehCancel">閉じる</button><span class="spacer"></span><button class="btn danger small" id="ehDel">削除</button></div>`);
   $("#ehCancel").onclick=closeModal;
   $("#ehSave").onclick=()=>guarded($("#ehSave"),async()=>{ const v=parseFloat($("#ehVal").value), memo=$("#ehMemo").value.trim();
-    await save(db=>{ const x=db.history.find(y=>y.t===t); if(x){ x.memo=memo; if(!isNaN(v)) x.jpy=v; } },"data: 履歴を編集"); closeModal(); toast("保存しました"); });
+    const tv=$("#ehTime").value; const nt=tv?tv+":00+09:00":null;
+    await save(db=>{ const x=db.history.find(y=>y.t===t); if(x){ x.memo=memo; if(!isNaN(v)) x.jpy=v; if(nt&&nt.slice(0,16)!==x.t.slice(0,16)) x.t=nt; db.history.sort((a,b)=>a.t<b.t?-1:1); } },"data: 履歴を編集"); closeModal(); toast("保存しました"); });
   $("#ehDel").onclick=()=>{ if(!$("#ehDel").dataset.sure){$("#ehDel").dataset.sure=1;$("#ehDel").textContent="本当に削除";return;}
     guarded($("#ehDel"),async()=>{ await save(db=>{db.history=db.history.filter(y=>y.t!==t);},"data: 履歴を削除"); closeModal(); toast("削除しました"); }); };
 }
@@ -834,6 +840,8 @@ function describeOp(o){
     case "set": return `${o.path} = ${JSON.stringify(o.value)}`;
     case "event": return `ログ追加: ${o.detail}`;
     case "add_manual": return `口座を追加: ${o.item.name} ${o.item.currency==="USD"?fmtU(o.item.value):fmtJ(o.item.value)}（同じ名前があれば追加しない）`;
+    case "retime_history": return `${o.match}の記録を ${fmtDate(o.new_t)} に移動${o.memo?"、メモ「"+o.memo+"」":""}`;
+    case "close_crypto_year": return `Cryptoの年次: ${o.year}年を今の手入力のCrypto合計で確定し直し、${o.year+1}年の前年評価額もそろえる`;
     case "shift_history": return `今までの履歴すべてに ${fmtJ(o.amount_jpy,true)} を足す（${DB?DB.history.length:""}件）`;
     default: return "不明な操作: "+o.op;
   }
@@ -848,6 +856,18 @@ function applyOps(db,ops,codeId){
     else if(o.op==="remove_position"){ db[o.broker].positions=db[o.broker].positions.filter(x=>x.symbol!==o.symbol); }
     else if(o.op==="set"){ const k=o.path.split("."); let t=db; while(k.length>1) t=t[k.shift()]; t[k[0]]=o.value; }
     else if(o.op==="add_manual"){ if(!db.manual.some(m=>m.id===o.item.id||m.name===o.item.name)) db.manual.push({...o.item,updated_at:nowIso()}); }
+    else if(o.op==="retime_history"){
+      const x=db.history.find(h=>h.t.startsWith(o.match)&&(!o.kind||h.kind===o.kind));
+      if(!x) throw new Error(`${o.match} の記録が見つかりませんでした`);
+      x.t=o.new_t; if(o.memo!=null) x.memo=o.memo; db.history.sort((a,b)=>a.t<b.t?-1:1); }
+    else if(o.op==="close_crypto_year"){
+      const A=db.annual_crypto, fx=db.fx.rate, r=A.find(a=>a.year===o.year), nx=A.find(a=>a.year===o.year+1);
+      if(!r) throw new Error(`${o.year}年の行がありません`);
+      const usd=db.manual.filter(m=>m.currency==="USD"&&m.category==="crypto").reduce((t,m)=>t+m.value,0);
+      r.value_usd=+usd.toFixed(2); r.value_jpy=Math.round(usd*fx); r.fx=fx; r.final=true;
+      r.profit_usd=+(r.value_usd-r.prev_usd-r.deposit_usd+r.withdraw_usd).toFixed(2); r.profit_jpy=r.value_jpy-r.prev_jpy-r.deposit_jpy+r.withdraw_jpy;
+      if(!r.memo||r.memo==="進行中"||r.memo==="年明けに自動で確定") r.memo="年末の着地で確定";
+      if(nx){ nx.prev_usd=r.value_usd; nx.prev_jpy=r.value_jpy; } }
     else if(o.op==="shift_history"){ for(const h of db.history){ h.jpy=+(h.jpy+o.amount_jpy).toFixed(2); if(h.usd!=null&&h.fx) h.usd=+(h.usd+o.amount_jpy/h.fx).toFixed(2); if(h.parts) h.parts.jpy=+((h.parts.jpy||0)+o.amount_jpy).toFixed(2); } }
     else if(o.op==="event"){ (db[o.broker||"firstrade"].events ||= []).push({t:nowIso(),type:"correction",detail:o.detail}); }
   }
