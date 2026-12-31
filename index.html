@@ -870,6 +870,7 @@ function applyOps(db,ops,codeId){
       if(nx){ nx.prev_usd=r.value_usd; nx.prev_jpy=r.value_jpy; } }
     else if(o.op==="shift_history"){ for(const h of db.history){ h.jpy=+(h.jpy+o.amount_jpy).toFixed(2); if(h.usd!=null&&h.fx) h.usd=+(h.usd+o.amount_jpy/h.fx).toFixed(2); if(h.parts) h.parts.jpy=+((h.parts.jpy||0)+o.amount_jpy).toFixed(2); } }
     else if(o.op==="event"){ (db[o.broker||"firstrade"].events ||= []).push({t:nowIso(),type:"correction",detail:o.detail}); }
+    else throw new Error("このページは古いため、この更新コードに対応していません。Ctrl+F5で開き直してから取り込んでください（"+o.op+"）");
   }
   if(codeId) db.applied_codes.push(codeId);
 }
@@ -912,7 +913,8 @@ $("#setConnSave").onclick=()=>guarded($("#setConnSave"),async()=>{ ls.set("at_re
 $("#setSave").onclick=()=>guarded($("#setSave"),async()=>{ const s={qqq_monthly_usd:parseFloat($("#setQqq").value)||0,div_withholding:(parseFloat($("#setTax").value)||0)/100,ibkr_initial_deposit:parseFloat($("#setIbDep").value)||0,ibkr_withdrawn:parseFloat($("#setIbWd").value)||0,stale_days:parseInt($("#setStale").value)||30,fx_manual:parseFloat($("#setFx").value)||null};
   await save(db=>{ Object.assign(db.settings,s); if(s.fx_manual) db.fx={rate:s.fx_manual,at:nowIso(),source:"手動"}; },"data: 設定を変更"); toast("保存しました"); });
 $("#codePreview").onclick=()=>{ const out=$("#codeOut"); out.classList.remove("hidden");
-  try{ const c=parseCode($("#codeIn").value); pendingOps=c.ops||[]; pendingId=c.id||null; out.innerHTML=`<div><b>${esc(c.title||"更新コード")}</b>（${pendingOps.length}件）</div>`+pendingOps.map(o=>`<div>・${esc(describeOp(o))}</div>`).join(""); $("#codeApply").disabled=false; }
+  try{ const c=parseCode($("#codeIn").value); pendingOps=c.ops||[]; pendingId=c.id||null;
+    if(pendingOps.some(o=>describeOp(o).startsWith("不明な操作"))) throw new Error("このページは古いため、この更新コードに対応していません。Ctrl+F5で開き直してください"); out.innerHTML=`<div><b>${esc(c.title||"更新コード")}</b>（${pendingOps.length}件）</div>`+pendingOps.map(o=>`<div>・${esc(describeOp(o))}</div>`).join(""); $("#codeApply").disabled=false; }
   catch(e){ pendingOps=null; out.innerHTML=`<div class="warn">${esc(e.message)}</div>`; $("#codeApply").disabled=true; } };
 $("#codeApply").onclick=()=>guarded($("#codeApply"),async()=>{ const ops=pendingOps, cid=pendingId; await save(db=>applyOps(db,ops,cid),"data: 更新コードを取り込み"); $("#codeIn").value=""; $("#codeOut").classList.add("hidden"); $("#codeApply").disabled=true; toast("取り込みました"); });
 $("#btnBackup").onclick=async()=>{ try{ const {secrets,...rest}=DB; await navigator.clipboard.writeText(JSON.stringify(rest)); toast("コピーしました（トークンは除いています）"); }catch(e){ toast("コピーできませんでした"); } };
